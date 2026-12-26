@@ -200,7 +200,7 @@ async function join(){
     claim();setTimeout(discover,1500);timer=setInterval(()=>{discover()},8000);render()});
   me.on('connection',c=>wireData(c));
   me.on('call',call=>{call.answer(out);wireCall(call)});
-  me.on('error',e=>{if(e.type==='peer-unavailable'&&String(e.message).includes(dirId()))claim();else $('status').textContent='Gangguan: '+e.type;$('power').disabled=false;$('power').textContent='Putuskan'});
+  me.on('error',e=>{if(e.type==='peer-unavailable'){const m=String(e.message);if(m.includes(dirId()))claim();else Object.keys(peers).filter(id=>m.includes(id)).forEach(drop);return}else $('status').textContent='Gangguan: '+e.type;$('power').disabled=false;$('power').textContent='Putuskan'});
   $('name').disabled=$('room').disabled=$('mic').disabled=true;
 }
 function leave(){
