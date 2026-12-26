@@ -29,6 +29,9 @@ input,select{width:100%}
 label{display:grid;gap:4px}
 .row{flex-wrap:wrap}
 #ops div{padding:6px 0;border-bottom:1px solid var(--line)}
+#videos{display:flex;flex-wrap:wrap;gap:8px}
+video{width:calc(50% - 4px);aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:#000}
+video[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -49,6 +52,7 @@ label{display:grid;gap:4px}
   <button id="ptt">TAHAN UNTUK BICARA</button>
   <div class="row"><button id="lock">Kunci TX</button><button id="moni">Tes mic</button><button id="beep">Tes speaker</button></div>
 </section>
+<section><button id="cam">Nyalakan kamera</button><div id="videos"><video id="self" autoplay muted playsinline hidden></video></div></section>
 <section><b>Operator aktif: <span id="count">0</span></b><div id="ops"></div></section>
 <section><b>Chat</b><div id="log"></div>
   <form class="row" id="form"><input id="msg" placeholder="Ketik pesan…"><button style="flex:0">Kirim</button></form>
@@ -92,20 +96,23 @@ async function startAudio(){
 function setFilter(){if(!hp)return;const v=$('filter').value==='voice';hp.frequency.value=v?200:10;lp.frequency.value=v?3400:20000}
 
 function entry(id){return peers[id]=peers[id]||{name:'?'}}
-function drop(id){const p=peers[id];if(!p)return;if(p.audio)p.audio.srcObject=null;delete peers[id];render()}
+function drop(id){const p=peers[id];if(!p)return;p.video&&p.video.remove();p.calls&&p.calls.close();if(p.audio)p.audio.srcObject=null;delete peers[id];render()}
 function wireData(c){
   const p=entry(c.peer); p.data=c;
-  c.on('open',()=>{c.send({t:'hi',name:$('name').value});render()});
+  c.on('open',()=>{c.send({t:'hi',name:$('name').value});c.send({t:'cam',on:!!camera});render()});
   c.on('data',m=>{
     if(m.t==='hi'){p.name=String(m.name).slice(0,12);log('• '+p.name+' masuk')}
     if(m.t==='tx')p.tx=m.on;
+    if(m.t==='cam'){p.cam=m.on;if(p.video)p.video.hidden=!m.on}
     if(m.t==='chat')log(p.name+': '+String(m.text).slice(0,300));
     render()});
   c.on('close',()=>drop(c.peer));
 }
 function wireCall(call){
-  const p=entry(call.peer);
-  call.on('stream',s=>{p.audio=p.audio||new Audio();p.audio.srcObject=s;p.audio.volume=$('vol').value;p.audio.play().catch(()=>log('Ketuk layar lalu coba lagi agar audio aktif'))});
+  const p=entry(call.peer);p.calls=call;
+  call.on('stream',s=>{
+    if(!p.video){p.video=document.createElement('video');p.video.autoplay=p.video.muted=p.video.playsInline=true;p.video.hidden=!p.cam;$('videos').append(p.video)}
+    p.video.srcObject=s;p.audio=p.audio||new Audio();p.audio.srcObject=s;p.audio.volume=$('vol').value;p.audio.play().catch(()=>log('Ketuk layar lalu coba lagi agar audio aktif'))});
 }
 
 const dirId=()=>'gelombangkita-v1-'+$('room').value;
@@ -125,7 +132,7 @@ function discover(){
   c.on('data',ids=>{
     ids.filter(id=>me.id<id&&!peers[id]).forEach(id=>{
       wireData(me.connect(id));
-      const call=me.call(id,dest.stream);wireCall(call)});
+      const call=me.call(id,out);wireCall(call)});
     c.close()});
 }
 
@@ -140,22 +147,41 @@ const keep=silent();
 function wake(){if(!me)return;ctx.resume();keep.play().catch(()=>{});Object.values(peers).forEach(p=>p.audio&&p.audio.play().catch(()=>{}));if(me.disconnected&&!me.destroyed)me.reconnect()}
 document.addEventListener('visibilitychange',wake);
 
+let camera=null,out,black,blackTimer;
+function setVideo(track){
+  const old=out.getVideoTracks()[0];if(old)out.removeTrack(old);out.addTrack(track);
+  Object.values(peers).forEach(p=>{const s=p.calls&&p.calls.peerConnection&&p.calls.peerConnection.getSenders().find(x=>x.track&&x.track.kind==='video');s&&s.replaceTrack(track)});
+}
+function camOff(){
+  if(!camera)return;camera.getTracks().forEach(t=>t.stop());camera=null;setVideo(black);
+  $('self').hidden=true;$('cam').textContent='Nyalakan kamera';send({t:'cam',on:false});
+}
+$('cam').onclick=async()=>{
+  if(!me)return alert('Sambungkan dulu');
+  if(camera)return camOff();
+  try{camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:320,height:426,frameRate:15}})}catch(e){return alert('Kamera tidak bisa diakses: '+e.message)}
+  setVideo(camera.getVideoTracks()[0]);$('self').srcObject=camera;$('self').hidden=false;$('cam').textContent='Matikan kamera';send({t:'cam',on:true});
+};
+
 async function join(){
   if(!$('name').value.trim())return alert('Isi callsign dulu');
   $('power').disabled=true;
   keep.play().catch(()=>{});
   if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:'RADIO CHENEL WONGBAGUS',artist:'Sedang memantau'});navigator.mediaSession.setActionHandler('pause',wake)}
   try{await startAudio()}catch(e){$('power').disabled=false;keep.pause();return alert('Mikrofon tidak bisa diakses: '+e.message)}
+  const cv=document.createElement('canvas');cv.width=cv.height=16;const paint=()=>cv.getContext('2d').fillRect(0,0,16,16);paint();
+  black=cv.captureStream(1).getVideoTracks()[0];blackTimer=setInterval(paint,1000);
+  out=new MediaStream([dest.stream.getAudioTracks()[0],black]);
   me=new Peer();
   me.on('open',()=>{$('status').textContent='🟢 Tersambung';$('power').textContent='Putuskan';$('power').disabled=false;
     claim();setTimeout(discover,1500);timer=setInterval(()=>{discover()},8000);render()});
   me.on('connection',c=>wireData(c));
-  me.on('call',call=>{call.answer(dest.stream);wireCall(call)});
+  me.on('call',call=>{call.answer(out);wireCall(call)});
   me.on('error',e=>{if(e.type==='peer-unavailable'&&String(e.message).includes(dirId()))claim();else $('status').textContent='Gangguan: '+e.type;$('power').disabled=false;$('power').textContent='Putuskan'});
   $('name').disabled=$('room').disabled=$('mic').disabled=true;
 }
 function leave(){
-  keep.pause();clearInterval(timer);tx(false);locked=false;$('lock').className='';$('moni').className='';
+  camOff();clearInterval(blackTimer);keep.pause();clearInterval(timer);tx(false);locked=false;$('lock').className='';$('moni').className='';
   Object.keys(peers).forEach(drop);
   me&&me.destroy();dir&&dir.destroy();me=dir=null;
   raw.getTracks().forEach(t=>t.stop());raw=null;
