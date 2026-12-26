@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "770985439730",
+    "project_id": "radio-wongbagus",
+    "storage_bucket": "radio-wongbagus.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:770985439730:android:c9db05b9cddad541a57b6b",
+        "android_client_info": {
+          "package_name": "com.wongbagus.radio"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAM_Y6gPh4A1MkofYcgUwe_rtIrFjIN9Ms"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
