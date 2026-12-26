@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RADIO CHENEL WONGBAGUS</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef2f1;--card:#fff;--ink:#14211f;--line:#c9d6d3;--acc:#0f766e;--tx:#c2410c}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1716;--card:#172322;--ink:#e6f0ee;--line:#2c403d;--acc:#2dd4bf;--tx:#fb923c}}
+body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
+main{max-width:520px;margin:auto;display:grid;gap:10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:8px}
+h1{margin:0;font-size:20px;color:var(--acc)}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+input[type=range]{padding:0}
+.row{display:flex;gap:8px}.row>*{flex:1}
+#ptt{padding:30px;font-weight:700;border:3px solid var(--acc);border-radius:16px;touch-action:none;user-select:none;-webkit-user-select:none}
+#ptt.on{background:var(--tx);border-color:var(--tx);color:#fff}
+button.sel{border-color:var(--tx);color:var(--tx)}
+meter{width:100%}
+#log{height:160px;overflow:auto;overflow-wrap:anywhere}
+:root{color-scheme:dark;--bg:#17120d;--card:#241c14;--ink:#f6ead8;--line:#4a3a28;--acc:#ffb020;--tx:#ef4444}
+.lcd{background:#ffb020;color:#201400;border-radius:10px;padding:14px;text-align:center;font-family:monospace}
+#freq{font-size:34px;font-weight:700}
+#ptt{width:190px;height:190px;border-radius:50%;justify-self:center;padding:16px;border-width:8px}
+*{box-sizing:border-box}
+main,section{grid-template-columns:minmax(0,1fr)}
+input,select{width:100%}
+label{display:grid;gap:4px}
+.row{flex-wrap:wrap}
+#ops div{padding:6px 0;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+<section>
+  <h1>RADIO CHENEL WONGBAGUS</h1>
+  <div class="lcd"><div id="freq">14.270 MHz</div><div id="status">Belum tersambung</div></div>
+  <label>CALLSIGN ANDA<input id="name" placeholder="Isi nama Anda" maxlength="12"></label>
+  <label>FREKUENSI<select id="room"><option value="20m">14.270 MHz — Global</option><option value="40m">7.055 MHz — Nusantara</option><option value="2m">145.000 MHz — Lokal</option><option value="cb">27.305 MHz — Santai</option></select></label>
+  <label>MIKROFON<select id="mic"><option value="">Mikrofon bawaan</option></select></label>
+  <button id="power">Sambungkan</button>
+  <meter id="meter" min="0" max="100" value="0"></meter>
+</section>
+<section>
+  <label>Gain mic <input type="range" id="gain" min="0.3" max="1.6" step="0.1" value="1"></label>
+  <label>Volume speaker <input type="range" id="vol" min="0" max="1" step="0.05" value="1"></label>
+  <select id="filter"><option value="voice">Filter suara jernih</option><option value="raw">Suara asli</option></select>
+  <button id="ptt">TAHAN UNTUK BICARA</button>
+  <div class="row"><button id="lock">Kunci TX</button><button id="moni">Tes mic</button><button id="beep">Tes speaker</button></div>
+</section>
+<section><b>Operator aktif: <span id="count">0</span></b><div id="ops"></div></section>
+<section><b>Chat</b><div id="log"></div>
+  <form class="row" id="form"><input id="msg" placeholder="Ketik pesan…"><button style="flex:0">Kirim</button></form>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let ctx,raw,gain,hp,lp,dest,analyser,monitor,me,dir,timer,locked=false;
+const peers={}, seen={};
+
+function log(t){const d=document.createElement('div');d.textContent=t;$('log').append(d);$('log').scrollTop=1e9}
+function render(){
+  const list=Object.values(peers).filter(p=>p.data&&p.data.open);
+  $('count').textContent=me?list.length+1:0;
+  $('ops').replaceChildren(...(me?[$('name').value+' (Anda)',...list.map(p=>p.name+(p.tx?' 🔴 sedang bicara':''))]:[]).map(t=>{const d=document.createElement('div');d.textContent=t;return d}));
+}
+function send(o){Object.values(peers).forEach(p=>p.data&&p.data.open&&p.data.send(o))}
+
+async function startAudio(){
+  ctx=ctx||new AudioContext(); await ctx.resume();
+  raw=await navigator.mediaDevices.getUserMedia({audio:{deviceId:$('mic').value||undefined,echoCancellation:true,noiseSuppression:true}});
+  const src=ctx.createMediaStreamSource(raw);
+  gain=ctx.createGain(); gain.gain.value=$('gain').value;
+  hp=ctx.createBiquadFilter(); hp.type='highpass';
+  lp=ctx.createBiquadFilter(); lp.type='lowpass';
+  setFilter();
+  dest=ctx.createMediaStreamDestination();
+  analyser=ctx.createAnalyser(); monitor=ctx.createGain(); monitor.gain.value=0;
+  src.connect(hp).connect(lp).connect(gain);
+  gain.connect(dest); gain.connect(analyser); gain.connect(monitor).connect(ctx.destination);
+  dest.stream.getAudioTracks()[0].enabled=false;
+  const devs=await navigator.mediaDevices.enumerateDevices(), cur=$('mic').value;
+  $('mic').length=1;
+  devs.filter(d=>d.kind==='audioinput').forEach((d,i)=>$('mic').add(new Option(d.label||'Mic '+(i+1),d.deviceId)));
+  $('mic').value=cur;
+  const buf=new Uint8Array(analyser.fftSize);
+  (function draw(){if(!raw)return;analyser.getByteTimeDomainData(buf);
+    $('meter').value=Math.max(...buf.map(v=>Math.abs(v-128)));requestAnimationFrame(draw)})();
+}
+function setFilter(){if(!hp)return;const v=$('filter').value==='voice';hp.frequency.value=v?200:10;lp.frequency.value=v?3400:20000}
+
+function entry(id){return peers[id]=peers[id]||{name:'?'}}
+function drop(id){const p=peers[id];if(!p)return;if(p.audio)p.audio.srcObject=null;delete peers[id];render()}
+function wireData(c){
+  const p=entry(c.peer); p.data=c;
+  c.on('open',()=>{c.send({t:'hi',name:$('name').value});render()});
+  c.on('data',m=>{
+    if(m.t==='hi'){p.name=String(m.name).slice(0,12);log('• '+p.name+' masuk')}
+    if(m.t==='tx')p.tx=m.on;
+    if(m.t==='chat')log(p.name+': '+String(m.text).slice(0,300));
+    render()});
+  c.on('close',()=>drop(c.peer));
+}
+function wireCall(call){
+  const p=entry(call.peer);
+  call.on('stream',s=>{p.audio=p.audio||new Audio();p.audio.srcObject=s;p.audio.volume=$('vol').value;p.audio.play().catch(()=>log('Ketuk layar lalu coba lagi agar audio aktif'))});
+}
+
+const dirId=()=>'gelombangkita-v1-'+$('room').value;
+// Satu anggota memegang "buku tamu" kanal; jika ia keluar, anggota lain mengambil alih
+function claim(){
+  if(dir&&!dir.destroyed)return;
+  dir=new Peer(dirId());
+  dir.on('connection',c=>c.on('data',id=>{
+    seen[id]=Date.now();
+    c.send(Object.keys(seen).filter(k=>Date.now()-seen[k]<30000))}));
+  dir.on('error',()=>dir.destroy());
+}
+function discover(){
+  if(!me||!me.open)return;
+  const c=me.connect(dirId(),{label:'dir'});
+  c.on('open',()=>c.send(me.id));
+  c.on('data',ids=>{
+    ids.filter(id=>me.id<id&&!peers[id]).forEach(id=>{
+      wireData(me.connect(id));
+      const call=me.call(id,dest.stream);wireCall(call)});
+    c.close()});
+}
+
+// Audio hening berulang agar browser menganggap halaman sedang memutar media
+function silent(){
+  const n=80000,b=new Uint8Array(44+n),v=new DataView(b.buffer),t=(o,x)=>[...x].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+  t(0,'RIFF');v.setUint32(4,36+n,true);t(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);t(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+  const a=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));a.loop=true;return a;
+}
+const keep=silent();
+function wake(){if(!me)return;ctx.resume();keep.play().catch(()=>{});Object.values(peers).forEach(p=>p.audio&&p.audio.play().catch(()=>{}));if(me.disconnected&&!me.destroyed)me.reconnect()}
+document.addEventListener('visibilitychange',wake);
+
+async function join(){
+  if(!$('name').value.trim())return alert('Isi callsign dulu');
+  $('power').disabled=true;
+  keep.play().catch(()=>{});
+  if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:'RADIO CHENEL WONGBAGUS',artist:'Sedang memantau'});navigator.mediaSession.setActionHandler('pause',wake)}
+  try{await startAudio()}catch(e){$('power').disabled=false;keep.pause();return alert('Mikrofon tidak bisa diakses: '+e.message)}
+  me=new Peer();
+  me.on('open',()=>{$('status').textContent='🟢 Tersambung';$('power').textContent='Putuskan';$('power').disabled=false;
+    claim();setTimeout(discover,1500);timer=setInterval(()=>{discover()},8000);render()});
+  me.on('connection',c=>wireData(c));
+  me.on('call',call=>{call.answer(dest.stream);wireCall(call)});
+  me.on('error',e=>{if(e.type==='peer-unavailable'&&String(e.message).includes(dirId()))claim();else $('status').textContent='Gangguan: '+e.type;$('power').disabled=false;$('power').textContent='Putuskan'});
+  $('name').disabled=$('room').disabled=$('mic').disabled=true;
+}
+function leave(){
+  keep.pause();clearInterval(timer);tx(false);locked=false;$('lock').className='';$('moni').className='';
+  Object.keys(peers).forEach(drop);
+  me&&me.destroy();dir&&dir.destroy();me=dir=null;
+  raw.getTracks().forEach(t=>t.stop());raw=null;
+  $('name').disabled=$('room').disabled=$('mic').disabled=false;
+  $('status').textContent='Belum tersambung';$('power').textContent='Sambungkan';$('meter').value=0;render();
+}
+function tx(on){
+  if(!me||!dest)return;
+  dest.stream.getAudioTracks()[0].enabled=on;
+  $('ptt').classList.toggle('on',on);
+  $('ptt').textContent=on?'SEDANG MEMANCAR…':'TAHAN UNTUK BICARA';
+  send({t:'tx',on});
+}
+$('power').onclick=()=>me?leave():join();
+$('ptt').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);tx(true)};
+$('ptt').onpointerup=$('ptt').onpointercancel=()=>{if(!locked)tx(false)};
+$('lock').onclick=()=>{if(!me)return;locked=!locked;$('lock').className=locked?'sel':'';tx(locked)};
+$('moni').onclick=()=>{if(!monitor)return;monitor.gain.value=monitor.gain.value?0:1;$('moni').className=monitor.gain.value?'sel':''};
+$('beep').onclick=()=>{ctx=ctx||new AudioContext();ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=.2*$('vol').value;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.4)};
+$('gain').oninput=()=>gain&&(gain.gain.value=$('gain').value);
+$('vol').oninput=()=>Object.values(peers).forEach(p=>p.audio&&(p.audio.volume=$('vol').value));
+$('filter').onchange=setFilter;
+$('room').onchange=()=>$('freq').textContent=$('room').selectedOptions[0].text.split(' — ')[0];
+$('room').onchange();
+$('form').onsubmit=e=>{e.preventDefault();const text=$('msg').value.trim();if(!text||!me)return;send({t:'chat',text});log($('name').value+': '+text);$('msg').value=''};
+</script>
+</body>
+</html>
