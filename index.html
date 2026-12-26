@@ -106,8 +106,9 @@ function entry(id){return peers[id]=peers[id]||{name:'?'}}
 function drop(id){const p=peers[id];if(!p)return;if(caller===id)stopRing();if(calling===id){calling=null;clearTimeout(callTimer)}p.video&&p.video.remove();p.calls&&p.calls.close();if(p.audio)p.audio.srcObject=null;delete peers[id];render()}
 function wireData(c){
   const p=entry(c.peer); p.data=c;
-  c.on('open',()=>{c.send({t:'hi',name:$('name').value});c.send({t:'cam',on:!!camera});render()});
+  c.on('open',()=>{c.send({t:'hi',name:$('name').value,room:$('room').value});c.send({t:'cam',on:!!camera});render()});
   c.on('data',m=>{
+    if(m.t==='hi'&&m.room&&m.room!==$('room').value){c.close();drop(c.peer);return}
     if(m.t==='hi'){p.name=String(m.name).slice(0,12);log('• '+p.name+' masuk')}
     if(m.t==='tx')p.tx=m.on;
     if(m.t==='ring'){if(caller&&caller!==c.peer)c.send({t:'ans',ok:false});else ring(c.peer,p.name)}
@@ -206,7 +207,7 @@ async function join(){
 function leave(){
   stopRing();calling=null;clearTimeout(callTimer);camOff();clearInterval(blackTimer);keep.pause();clearInterval(timer);tx(false);locked=false;$('lock').className='';$('moni').className='';
   Object.keys(peers).forEach(drop);
-  me&&me.destroy();dir&&dir.destroy();me=dir=null;
+  Object.keys(seen).forEach(k=>delete seen[k]);me&&me.destroy();dir&&dir.destroy();me=dir=null;
   raw.getTracks().forEach(t=>t.stop());raw=null;
   $('name').disabled=$('room').disabled=$('mic').disabled=false;
   $('status').textContent='Belum tersambung';$('power').textContent='Sambungkan';$('meter').value=0;render();
