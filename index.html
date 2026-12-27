@@ -33,6 +33,9 @@ label{display:grid;gap:4px}
 video{width:calc(50% - 4px);aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:#000}
 video[hidden]{display:none}
 #ring[hidden]{display:none!important}
+#power,#lock,#moni,#beep,#meter{display:none!important}
+#mon{font:700 15px monospace;text-align:center}
+#scope{width:100%;height:60px;background:#201400;border-radius:6px}
 </style>
 </head>
 <body>
@@ -41,7 +44,7 @@ video[hidden]{display:none}
 <main>
 <section>
   <h1>RADIO CHENEL WONGBAGUS</h1>
-  <div class="lcd"><div id="freq">14.270 MHz</div><div id="status">Belum tersambung</div></div>
+  <div class="lcd"><div id="freq">14.270 MHz</div><div id="status">Belum tersambung</div><canvas id="scope" width="300" height="60"></canvas><div id="mon">MIC 000 · MASUK 000</div></div>
   <label>CALLSIGN ANDA<input id="name" placeholder="Isi nama Anda" maxlength="12"></label>
   <label>FREKUENSI<select id="room"><option value="20m">14.270 MHz — Global</option><option value="40m">7.055 MHz — Nusantara</option><option value="2m">145.000 MHz — Lokal</option><option value="cb">27.305 MHz — Santai</option></select></label>
   <label>MIKROFON<select id="mic"><option value="">Mikrofon bawaan</option></select></label>
@@ -56,9 +59,6 @@ video[hidden]{display:none}
   <div class="row"><button id="lock">Kunci TX</button><button id="moni">Tes mic</button><button id="beep">Tes speaker</button></div>
 </section>
 <section><button id="cam">Nyalakan kamera</button><div id="videos"><video id="self" autoplay muted playsinline hidden></video></div></section>
-<section><b>Dering HP tertutup</b>
-  <input id="srv" placeholder="Alamat server (https://…workers.dev)"><input id="kode" placeholder="Kode grup" type="password">
-  <input id="to" placeholder="Nama yang dipanggil"><button id="dering">📞 Dering</button><div id="info"></div></section>
 <section><b>Operator aktif: <span id="count">0</span></b><div id="ops"></div></section>
 <section><b>Chat</b><div id="log"></div>
   <form class="row" id="form"><input id="msg" style="width:0" placeholder="Ketik pesan…"><button style="flex:0 0 auto">Kirim</button></form>
@@ -80,7 +80,7 @@ function render(){
 function send(o){Object.values(peers).forEach(p=>p.data&&p.data.open&&p.data.send(o))}
 
 async function startAudio(){
-  ctx=ctx||new AudioContext(); await ctx.resume();
+  ctx=ctx||new AudioContext(); ctx.resume();
   raw=await navigator.mediaDevices.getUserMedia({audio:{deviceId:$('mic').value||undefined,echoCancellation:true,noiseSuppression:true}});
   const src=ctx.createMediaStreamSource(raw);
   gain=ctx.createGain(); gain.gain.value=$('gain').value;
@@ -113,7 +113,7 @@ function wireData(c){
     if(m.t==='tx')p.tx=m.on;
     if(m.t==='ring'){if(caller&&caller!==c.peer)c.send({t:'ans',ok:false});else ring(c.peer,p.name)}
     if(m.t==='stop'&&caller===c.peer){stopRing();log('• Panggilan tak terjawab dari '+p.name)}
-    if(m.t==='ans'&&calling===c.peer){clearTimeout(callTimer);calling=null;log('• '+p.name+(m.ok?' menerima panggilan':' menolak / sibuk'));if(m.ok)openMic()}
+    if(m.t==='ans'&&calling===c.peer){clearTimeout(callTimer);calling=null;log('• '+p.name+(m.ok?' menerima panggilan, tahan tombol untuk bicara':' menolak / sibuk'))}
     if(m.t==='cam'){p.cam=m.on;if(p.video)p.video.hidden=!m.on}
     if(m.t==='chat')log(p.name+': '+String(m.text).slice(0,300));
     render()});
@@ -122,6 +122,7 @@ function wireData(c){
 function wireCall(call){
   const p=entry(call.peer);p.calls=call;
   call.on('stream',s=>{
+    p.an=ctx.createAnalyser();ctx.createMediaStreamSource(s).connect(p.an);
     if(!p.video){p.video=document.createElement('video');p.video.autoplay=p.video.muted=p.video.playsInline=true;p.video.hidden=!p.cam;$('videos').append(p.video)}
     p.video.srcObject=s;p.audio=p.audio||new Audio();p.audio.srcObject=s;p.audio.volume=$('vol').value;p.audio.play().catch(()=>log('Ketuk layar lalu coba lagi agar audio aktif'))});
 }
@@ -179,7 +180,7 @@ function tone(){const o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=.
 function ring(id,name){stopRing();caller=id;$('who').textContent='📞 '+name+' memanggil Anda';$('ring').hidden=false;ctx.resume();tone();ringTimer=setInterval(tone,2000)}
 function stopRing(){clearInterval(ringTimer);caller=null;$('ring').hidden=true;navigator.vibrate&&navigator.vibrate(0)}
 function openMic(){locked=true;$('lock').className='sel';tx(true)}
-function answer(ok){const p=peers[caller];if(p&&p.data.open)p.data.send({t:'ans',ok});stopRing();if(ok)openMic()}
+function answer(ok){const p=peers[caller];if(p&&p.data.open)p.data.send({t:'ans',ok});stopRing()}
 function callName(id){
   const p=peers[id];if(!p||calling)return;
   calling=id;p.data.send({t:'ring'});log('• Memanggil '+p.name+'…');
@@ -188,11 +189,11 @@ function callName(id){
 $('yes').onclick=()=>answer(true);$('no').onclick=()=>answer(false);
 
 async function join(){
-  if(!$('name').value.trim())return alert('Isi callsign dulu');
+  if(!$('name').value.trim()){$('status').textContent='Isi nama Anda';return}
   $('power').disabled=true;
   keep.play().catch(()=>{});
   if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:'RADIO CHENEL WONGBAGUS',artist:'Sedang memantau'});navigator.mediaSession.setActionHandler('pause',wake)}
-  try{await startAudio()}catch(e){$('power').disabled=false;keep.pause();return alert('Mikrofon tidak bisa diakses: '+e.message)}
+  try{await startAudio()}catch(e){$('power').disabled=false;keep.pause();$('status').textContent='Mikrofon tidak bisa diakses';return}
   const cv=document.createElement('canvas');cv.width=cv.height=16;const paint=()=>cv.getContext('2d').fillRect(0,0,16,16);paint();
   black=cv.captureStream(1).getVideoTracks()[0];blackTimer=setInterval(paint,1000);
   out=new MediaStream([dest.stream.getAudioTracks()[0],black]);
@@ -202,7 +203,7 @@ async function join(){
   me.on('connection',c=>wireData(c));
   me.on('call',call=>{call.answer(out);wireCall(call)});
   me.on('error',e=>{if(e.type==='peer-unavailable'){const m=String(e.message);if(m.includes(dirId()))claim();else Object.keys(peers).filter(id=>m.includes(id)).forEach(drop);return}else $('status').textContent='Gangguan: '+e.type;$('power').disabled=false;$('power').textContent='Putuskan'});
-  $('name').disabled=$('room').disabled=$('mic').disabled=true;
+  
 }
 function leave(){
   stopRing();calling=null;clearTimeout(callTimer);camOff();clearInterval(blackTimer);keep.pause();clearInterval(timer);tx(false);locked=false;$('lock').className='';$('moni').className='';
@@ -231,17 +232,26 @@ $('filter').onchange=setFilter;
 $('room').onchange=()=>$('freq').textContent=$('room').selectedOptions[0].text.split(' — ')[0];
 $('room').onchange();
 $('form').onsubmit=e=>{e.preventDefault();const text=$('msg').value.trim();if(!text||!me)return;send({t:'chat',text});log($('name').value+': '+text);$('msg').value=''};
-for(const id of ['srv','kode','name']){try{$(id).value=localStorage.getItem('r_'+id)||''}catch(e){}$(id).addEventListener('change',()=>{try{localStorage.setItem('r_'+id,$(id).value)}catch(e){}})}
-const f=new URLSearchParams(location.search).get('f');if(f){$('room').value=f;$('room').onchange();$('info').textContent='Ada panggilan. Tekan Sambungkan.'}
-async function server(path,body){
-  if(!$('srv').value||!$('kode').value)return $('info').textContent='Isi alamat server dan kode grup';
-  try{const r=await fetch($('srv').value.replace(/\/+$/,'')+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...body,kode:$('kode').value})});$('info').textContent=await r.text()}
-  catch(e){$('info').textContent='Server tidak bisa dihubungi'}
+for(const id of ['name']){try{$(id).value=localStorage.getItem('r_'+id)||''}catch(e){}$(id).addEventListener('change',()=>{try{localStorage.setItem('r_'+id,$(id).value)}catch(e){}})}
+const f=new URLSearchParams(location.search).get('f');if(f){$('room').value=f;$('room').onchange();log('• Membuka frekuensi pemanggil')}
+let busy=false;
+async function restart(){
+  if(busy)return;busy=true;
+  try{if(me)leave();await join()}finally{busy=false}
 }
-function daftar(){if(window.Android&&Android.token()&&$('name').value.trim()&&$('srv').value)server('/daftar',{name:$('name').value,token:Android.token()})}
-$('power').addEventListener('click',daftar);
-for(const id of ['srv','kode','name'])$(id).addEventListener('change',daftar);
-$('dering').onclick=()=>{if(!me)return $('info').textContent='Sambungkan dulu';server('/call',{to:$('to').value,from:$('name').value,freq:$('room').value})};
+for(const id of ['name','room','mic'])$(id).addEventListener('change',restart);
+document.addEventListener('pointerdown',()=>{ctx&&ctx.resume();Object.values(peers).forEach(p=>p.audio&&p.audio.play().catch(()=>{}))});
+setInterval(()=>{if(!busy&&$('name').value.trim()&&(!me||me.destroyed))restart();else if(me&&me.disconnected&&!me.destroyed)me.reconnect()},10000);
+function level(an){if(!an)return 0;const b=new Uint8Array(an.fftSize);an.getByteTimeDomainData(b);let m=0;for(const v of b)m=Math.max(m,Math.abs(v-128));return Math.min(999,Math.round(m*999/128))}
+const bars=[];
+setInterval(()=>{
+  const mic=me?level(analyser):0,masuk=Math.max(0,...Object.values(peers).map(p=>level(p.an)));
+  const num=n=>String(n).padStart(3,'0');$('mon').textContent='MIC '+num(mic)+' · MASUK '+num(masuk);
+  bars.push(Math.max(mic,masuk));if(bars.length>60)bars.shift();
+  const g=$('scope').getContext('2d');g.clearRect(0,0,300,60);g.fillStyle='#ffb020';
+  bars.forEach((v,i)=>g.fillRect(i*5,60-2-v/999*56,3,2+v/999*56));
+},100);
+if($('name').value.trim())restart();
 </script>
 </body>
 </html>
