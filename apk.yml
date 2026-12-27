@@ -1,0 +1,185 @@
+name: Buat APK
+on: [workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9'}
+      - name: Susun proyek Android
+        run: |
+          P=android/app/src/main
+          mkdir -p $P/java/com/wongbagus/radio
+          cp google-services.json android/app/
+          cat > android/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > android/build.gradle <<'EOF'
+          plugins {
+            id 'com.android.application' version '8.7.3' apply false
+            id 'com.google.gms.google-services' version '4.4.2' apply false
+          }
+          EOF
+          echo 'android.useAndroidX=true' > android/gradle.properties
+          cat > android/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application'; id 'com.google.gms.google-services' }
+          android {
+            namespace 'com.wongbagus.radio'
+            compileSdk 35
+            defaultConfig { applicationId 'com.wongbagus.radio'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          dependencies { implementation 'com.google.firebase:firebase-messaging:24.1.0' }
+          EOF
+          cat > $P/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+            <uses-permission android:name="android.permission.CAMERA"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+            <uses-permission android:name="android.permission.VIBRATE"/>
+            <application android:label="Radio Wongbagus">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+                android:showWhenLocked="true" android:turnScreenOn="true" android:configChanges="orientation|screenSize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".Dering" android:exported="false">
+                <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter>
+              </service>
+            </application>
+          </manifest>
+          EOF
+          cat > $P/java/com/wongbagus/radio/MainActivity.java <<'EOF'
+          package com.wongbagus.radio;
+          import android.app.*;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.*;
+          import android.text.InputType;
+          import android.webkit.*;
+          import android.widget.*;
+          import com.google.firebase.messaging.FirebaseMessaging;
+          import java.net.*;
+          import org.json.JSONObject;
+          public class MainActivity extends Activity {
+            static final String URL = "https://alifavif-cmd.github.io/RADIO-HT/";
+            static final String SERVER = "https://radio-ht.alifavif.workers.dev";
+            EditText nama, kode; TextView info; WebView web;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+              FirebaseMessaging.getInstance().getToken()
+                .addOnSuccessListener(t -> getSharedPreferences("r", 0).edit().putString("t", t).apply())
+                .addOnFailureListener(e -> info.setText("Gagal ambil token: " + e.getMessage()));
+              LinearLayout l = new LinearLayout(this);
+              l.setOrientation(LinearLayout.VERTICAL); l.setPadding(48, 48, 48, 48);
+              nama = isian(l, "Nama Anda", "n"); kode = isian(l, "Kode grup", "k");
+              kode.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+              tombol(l, "1. Daftar dering", () -> daftar());
+              tombol(l, "2. Buka radio di Chrome", () -> { mode("chrome"); chrome(null); });
+              tombol(l, "Buka radio di aplikasi", () -> { mode("app"); dalam(null); });
+              info = new TextView(this); info.setTextSize(18); l.addView(info);
+              setContentView(l);
+              buka(getIntent());
+            }
+            EditText isian(LinearLayout l, String hint, String key) {
+              EditText e = new EditText(this); e.setHint(hint); e.setSingleLine(true);
+              e.setText(getSharedPreferences("r", 0).getString(key, "")); l.addView(e); return e;
+            }
+            void tombol(LinearLayout l, String teks, Runnable aksi) {
+              Button b = new Button(this); b.setText(teks); b.setOnClickListener(v -> aksi.run()); l.addView(b);
+            }
+            void mode(String m) { getSharedPreferences("r", 0).edit().putString("m", m).apply(); }
+            @JavascriptInterface public String token() { return getSharedPreferences("r", 0).getString("t", ""); }
+            void daftar() {
+              String n = nama.getText().toString().trim(), k = kode.getText().toString().trim(), t = token();
+              if (n.isEmpty() || k.isEmpty()) { info.setText("Isi nama dan kode grup"); return; }
+              if (t.isEmpty()) { info.setText("Token belum siap, tunggu 10 detik lalu tekan lagi"); return; }
+              getSharedPreferences("r", 0).edit().putString("n", n).putString("k", k).apply();
+              info.setText("Mendaftar...");
+              new Thread(() -> {
+                String hasil;
+                try {
+                  HttpURLConnection c = (HttpURLConnection) new java.net.URL(SERVER + "/daftar").openConnection();
+                  c.setConnectTimeout(20000); c.setReadTimeout(20000);
+                  c.setRequestMethod("POST"); c.setDoOutput(true);
+                  c.setRequestProperty("Content-Type", "application/json");
+                  c.getOutputStream().write(new JSONObject().put("name", n).put("token", t).put("kode", k).toString().getBytes("UTF-8"));
+                  int s = c.getResponseCode();
+                  hasil = s == 200 ? "Nama terdaftar" : s == 403 ? "Kode grup salah" : "Server menjawab " + s;
+                } catch (Exception e) { hasil = "Gagal: " + e.getMessage(); }
+                String h = hasil; runOnUiThread(() -> info.setText(h));
+              }).start();
+            }
+            String alamat(String f) { return f == null ? URL : URL + "?f=" + Uri.encode(f); }
+            void chrome(String f) {
+              Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(alamat(f)));
+              try { startActivity(new Intent(i).setPackage("com.android.chrome")); }
+              catch (Exception e) { startActivity(i); }
+            }
+            void dalam(String f) {
+              requestPermissions(new String[]{"android.permission.RECORD_AUDIO", "android.permission.CAMERA"}, 2);
+              web = new WebView(this);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              web.setWebViewClient(new WebViewClient());
+              web.setWebChromeClient(new WebChromeClient() {
+                @Override public void onPermissionRequest(PermissionRequest r) {
+                  if ("alifavif-cmd.github.io".equals(r.getOrigin().getHost())) r.grant(r.getResources()); else r.deny();
+                }
+              });
+              web.addJavascriptInterface(this, "Android");
+              setContentView(web);
+              web.loadUrl(alamat(f));
+            }
+            void buka(Intent i) {
+              getSystemService(NotificationManager.class).cancel(1);
+              String f = i.getStringExtra("freq");
+              if (f == null) return;
+              if ("app".equals(getSharedPreferences("r", 0).getString("m", "chrome"))) dalam(f); else chrome(f);
+            }
+            @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); buka(i); }
+          }
+          EOF
+          cat > $P/java/com/wongbagus/radio/Dering.java <<'EOF'
+          package com.wongbagus.radio;
+          import android.app.*;
+          import android.content.Intent;
+          import android.media.*;
+          import com.google.firebase.messaging.*;
+          public class Dering extends FirebaseMessagingService {
+            @Override public void onNewToken(String t) { getSharedPreferences("r", 0).edit().putString("t", t).apply(); }
+            @Override public void onMessageReceived(RemoteMessage m) {
+              NotificationManager nm = getSystemService(NotificationManager.class);
+              NotificationChannel c = new NotificationChannel("call", "Panggilan", NotificationManager.IMPORTANCE_HIGH);
+              c.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+              c.enableVibration(true);
+              nm.createNotificationChannel(c);
+              Intent i = new Intent(this, MainActivity.class).putExtra("freq", m.getData().get("freq"));
+              PendingIntent p = PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              Notification n = new Notification.Builder(this, "call")
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setContentTitle(m.getData().get("from") + " memanggil")
+                .setContentText("Ketuk untuk membuka radio")
+                .setCategory(Notification.CATEGORY_CALL)
+                .setContentIntent(p).setFullScreenIntent(p, true)
+                .setAutoCancel(true).setTimeoutAfter(30000).build();
+              n.flags |= Notification.FLAG_INSISTENT;
+              nm.notify(1, n);
+            }
+          }
+          EOF
+      - run: gradle -p android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with: {name: radio-apk, path: android/app/build/outputs/apk/debug/app-debug.apk}
