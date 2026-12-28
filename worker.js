@@ -16,6 +16,24 @@ async function akses(sa){
 export default{async fetch(req,env){
   if(req.method!=='POST')return out('OK');
   let d;try{d=await req.json()}catch{return out('Data salah',400)}
+  const path=new URL(req.url).pathname;
+  if(['/cek','/blokir','/pulih'].includes(path)){
+    const list=JSON.parse(await env.NAMA.get('blokir')||'{}');
+    let isAdmin=false;
+    if(d.admin){
+      const key='gagal:'+req.headers.get('CF-Connecting-IP');
+      const gagal=Number(await env.NAMA.get(key)||0);
+      if(gagal>=10)return out('Terlalu banyak salah, coba 1 jam lagi',429);
+      isAdmin=!!env.ADMIN&&d.admin===env.ADMIN;
+      if(!isAdmin){await env.NAMA.put(key,String(gagal+1),{expirationTtl:3600});return out('Kode admin salah',403)}
+    }
+    if(path!=='/cek'){
+      if(!isAdmin)return out('Khusus admin',403);
+      if(path==='/blokir')list[String(d.id).slice(0,20)]=String(d.name).slice(0,12);else delete list[d.id];
+      await env.NAMA.put('blokir',JSON.stringify(list));
+    }
+    return out(JSON.stringify(isAdmin?{list}:{ids:Object.keys(list)}));
+  }
   if(!env.KODE||d.kode!==env.KODE)return out('Kode grup salah',403);
   const nama=x=>String(x||'').trim().toLowerCase().slice(0,12);
   if(new URL(req.url).pathname==='/daftar'){await env.NAMA.put(nama(d.name),String(d.token));return out('Nama terdaftar')}
