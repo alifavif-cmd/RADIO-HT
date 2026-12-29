@@ -21,6 +21,16 @@ export default{async fetch(req,env){
     const list=JSON.parse(await env.NAMA.get('blokir')||'{}');
     // kunci lebih dari 12 huruf supaya tidak bentrok dengan nama di /daftar
     const names=JSON.parse(await env.NAMA.get('nama-operator-admin')||'{}');
+    const riwayat=JSON.parse(await env.NAMA.get('riwayat-operator')||'{}');
+    // catat operator; tulis hanya kalau baru, ganti nama, atau sudah 6 jam (hemat kuota KV)
+    if(path==='/cek'&&/^[a-z0-9]{4,20}$/.test(d.uid||'')){
+      const n=String(d.me||'').trim().slice(0,12),r=riwayat[d.uid];
+      if(n&&(!r||r.n!==n||Date.now()-r.t>216e5)){
+        riwayat[d.uid]={n,t:Date.now()};
+        const baru=Object.entries(riwayat).sort((a,b)=>b[1].t-a[1].t).slice(0,200);
+        await env.NAMA.put('riwayat-operator',JSON.stringify(Object.fromEntries(baru)));
+      }
+    }
     let isAdmin=false;
     if(d.admin){
       const key='gagal:'+req.headers.get('CF-Connecting-IP');
@@ -40,7 +50,7 @@ export default{async fetch(req,env){
         await env.NAMA.put('blokir',JSON.stringify(list));
       }
     }
-    return out(JSON.stringify(isAdmin?{list,names}:{ids:Object.keys(list),names}));
+    return out(JSON.stringify(isAdmin?{list,names,riwayat}:{ids:Object.keys(list),names}));
   }
   if(!env.KODE||d.kode!==env.KODE)return out('Kode grup salah',403);
   const nama=x=>String(x||'').trim().toLowerCase().slice(0,12);

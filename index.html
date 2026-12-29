@@ -297,7 +297,7 @@ function apply(d){
   if(blocked.has(uid)){if(me)leave();$('status').textContent='⛔ Anda diblokir admin'}
   render();
   // jangan gambar ulang saat admin sedang mengetik nama
-  if(admin&&d.list&&!(document.activeElement&&document.activeElement.matches('#admlist input')))draw(d.list);
+  if(admin&&d.list&&!(document.activeElement&&document.activeElement.matches('#admlist input')))draw(d.list,d.riwayat||{});
 }
 function row(text,fn){const b=document.createElement('button');b.textContent=text;b.style.cssText='display:block;width:100%;margin-top:6px';b.onclick=fn;return b}
 function edit(p){
@@ -311,16 +311,25 @@ async function ubah(id){
   if(!cari())await cek();
   const i=cari();if(i){i.scrollIntoView({block:'center'});i.focus();i.select()}
 }
-function draw(list){
-  const on=Object.values(peers).filter(p=>p.uid).map(p=>[edit(p),row('⛔ Blokir '+nm(p),()=>act('/blokir',p.uid,nm(p)))]).flat();
-  const off=Object.entries(list).map(([id,n])=>row('✅ Pulihkan '+n,()=>act('/pulih',id,n)));
-  $('admlist').replaceChildren(...on,...off);
+function judul(t){const h=document.createElement('b');h.textContent=t;h.style.cssText='display:block;margin-top:18px';return h}
+function draw(list,riwayat){
+  const semua={...riwayat},online=new Set([uid]);
+  Object.values(peers).filter(p=>p.uid).forEach(p=>{online.add(p.uid);semua[p.uid]=semua[p.uid]||{n:p.name,t:Date.now()}});
+  const blok=Object.entries(list).map(([id,n])=>row('✅ Buka blokir '+(names[id]||n),()=>act('/pulih',id,n)));
+  const isi=Object.entries(semua).sort((a,b)=>online.has(b[0])-online.has(a[0])||b[1].t-a[1].t).map(([id,r])=>{
+    const p={uid:id,name:r.n},box=edit(p),ket=document.createElement('small');
+    ket.textContent=(list[id]?'⛔ diblokir':online.has(id)?'🟢 online':'Terakhir: '+new Date(r.t).toLocaleString('id-ID',{dateStyle:'short',timeStyle:'short'}))+(id===uid?' (Anda)':'');
+    box.prepend(ket);
+    if(id!==uid)box.append(list[id]?row('✅ Buka blokir '+nm(p),()=>act('/pulih',id,nm(p))):row('⛔ Blokir '+nm(p),()=>act('/blokir',id,nm(p))));
+    return box;
+  });
+  $('admlist').replaceChildren(judul('⛔ Daftar blokir ('+blok.length+')'),...blok,judul('🕘 Riwayat operator ('+isi.length+')'),...isi);
 }
-async function act(path,id,name){try{apply(await api(path,{admin,id,name}))}catch(e){log('• '+e.message)}}
-async function cek(){try{apply(await api('/cek',{admin}))}catch(e){if(admin){admin='';log('• '+e.message)}}}
+async function act(path,id,name){try{apply(await api(path,{admin,id,name,uid,me:$('name').value}))}catch(e){log('• '+e.message)}}
+async function cek(){try{apply(await api('/cek',{admin,uid,me:$('name').value}))}catch(e){if(admin){admin='';log('• '+e.message)}}}
 let taps=[];
 document.querySelector('h1').onclick=()=>{const t=Date.now();taps=[...taps.filter(x=>t-x<3000),t];if(taps.length>=5){taps=[];$('adm').hidden=!$('adm').hidden}};
-$('masuk').onclick=async()=>{admin=$('pin').value;$('pin').value='';try{apply(await api('/cek',{admin}));$('pin').hidden=$('masuk').hidden=true}catch(e){admin='';log('• '+e.message)}};
+$('masuk').onclick=async()=>{admin=$('pin').value;$('pin').value='';try{apply(await api('/cek',{admin,uid,me:$('name').value}));$('pin').hidden=$('masuk').hidden=true}catch(e){admin='';log('• '+e.message)}};
 setInterval(cek,20000);
 cek().then(restart);
 </script>
