@@ -17,8 +17,10 @@ export default{async fetch(req,env){
   if(req.method!=='POST')return out('OK');
   let d;try{d=await req.json()}catch{return out('Data salah',400)}
   const path=new URL(req.url).pathname;
-  if(['/cek','/blokir','/pulih'].includes(path)){
+  if(['/cek','/blokir','/pulih','/ganti'].includes(path)){
     const list=JSON.parse(await env.NAMA.get('blokir')||'{}');
+    // kunci lebih dari 12 huruf supaya tidak bentrok dengan nama di /daftar
+    const names=JSON.parse(await env.NAMA.get('nama-operator-admin')||'{}');
     let isAdmin=false;
     if(d.admin){
       const key='gagal:'+req.headers.get('CF-Connecting-IP');
@@ -29,10 +31,16 @@ export default{async fetch(req,env){
     }
     if(path!=='/cek'){
       if(!isAdmin)return out('Khusus admin',403);
-      if(path==='/blokir')list[String(d.id).slice(0,20)]=String(d.name).slice(0,12);else delete list[d.id];
-      await env.NAMA.put('blokir',JSON.stringify(list));
+      if(path==='/ganti'){
+        const id=String(d.id).slice(0,20),n=String(d.name||'').trim().slice(0,12);
+        if(n)names[id]=n;else delete names[id];
+        await env.NAMA.put('nama-operator-admin',JSON.stringify(names));
+      }else{
+        if(path==='/blokir')list[String(d.id).slice(0,20)]=String(d.name).slice(0,12);else delete list[d.id];
+        await env.NAMA.put('blokir',JSON.stringify(list));
+      }
     }
-    return out(JSON.stringify(isAdmin?{list}:{ids:Object.keys(list)}));
+    return out(JSON.stringify(isAdmin?{list,names}:{ids:Object.keys(list),names}));
   }
   if(!env.KODE||d.kode!==env.KODE)return out('Kode grup salah',403);
   const nama=x=>String(x||'').trim().toLowerCase().slice(0,12);

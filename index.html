@@ -59,7 +59,7 @@ label[hidden],#adm[hidden]{display:none!important}
   <button id="ptt">TAHAN UNTUK BICARA</button>
   <div class="row"><button id="lock">Kunci TX</button><button id="moni">Tes mic</button><button id="beep">Tes speaker</button></div>
 </section>
-<section><button id="cam">Nyalakan kamera</button><div id="videos"><video id="self" autoplay muted playsinline hidden></video></div></section>
+<section><button id="cam">Nyalakan kamera</button><button id="flip" hidden>🔄 Pakai kamera belakang</button><div id="videos"><video id="self" autoplay muted playsinline hidden></video></div></section>
 <section id="adm" hidden><b>Admin</b><input id="pin" type="password" inputmode="numeric" placeholder="Kode admin"><button id="masuk">Masuk</button><div id="admlist"></div></section>
 <section><b>Operator aktif: <span id="count">0</span></b><div id="ops"></div></section>
 <section><b>Chat</b><div id="log"></div>
@@ -76,10 +76,12 @@ let uid='';try{uid=localStorage.getItem('r_uid')||''}catch(e){}
 if(!uid){uid=Math.random().toString(36).slice(2,12);try{localStorage.setItem('r_uid',uid)}catch(e){}}
 
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').append(d);$('log').scrollTop=1e9}
+let names={};
+const nm=p=>names[p.uid]||p.name;
 function render(){
   const list=Object.values(peers).filter(p=>p.data&&p.data.open);
   $('count').textContent=me?list.length+1:0;
-  const items=me?[[null,$('name').value+' (Anda)'],...Object.entries(peers).filter(([,p])=>p.data&&p.data.open).map(([id,p])=>[id,'📞 '+p.name+(p.tx?' 🔴 sedang bicara':'')])]:[];
+  const items=me?[[null,$('name').value+' (Anda)'],...Object.entries(peers).filter(([,p])=>p.data&&p.data.open).map(([id,p])=>[id,'📞 '+nm(p)+(p.tx?' 🔴 sedang bicara':'')])]:[];
   $('ops').replaceChildren(...items.map(([id,t])=>{const d=document.createElement(id?'button':'div');d.textContent=t;if(id){d.style.cssText='display:block;width:100%;text-align:left;margin-top:6px';d.onclick=()=>callName(id)}return d}));
 }
 function send(o){Object.values(peers).forEach(p=>p.data&&p.data.open&&p.data.send(o))}
@@ -115,13 +117,13 @@ function wireData(c){
   c.on('data',m=>{
     if(m.t==='hi'&&m.room&&m.room!==$('room').value){c.close();drop(c.peer);return}
     if(m.t==='hi'){if(!m.uid||blocked.has(m.uid)){bad.add(c.peer);c.close();drop(c.peer);return}
-      p.uid=m.uid;p.ok=true;if(p.audio)p.audio.muted=false;p.name=String(m.name).slice(0,12);log('• '+p.name+' masuk')}
+      p.uid=m.uid;p.ok=true;if(p.audio)p.audio.muted=false;p.name=String(m.name).slice(0,12);log('• '+nm(p)+' masuk')}
     if(m.t==='tx')p.tx=m.on;
-    if(m.t==='ring'){if(caller&&caller!==c.peer)c.send({t:'ans',ok:false});else ring(c.peer,p.name)}
-    if(m.t==='stop'&&caller===c.peer){stopRing();log('• Panggilan tak terjawab dari '+p.name)}
-    if(m.t==='ans'&&calling===c.peer){clearTimeout(callTimer);calling=null;log('• '+p.name+(m.ok?' menerima panggilan, tahan tombol untuk bicara':' menolak / sibuk'))}
+    if(m.t==='ring'){if(caller&&caller!==c.peer)c.send({t:'ans',ok:false});else ring(c.peer,nm(p))}
+    if(m.t==='stop'&&caller===c.peer){stopRing();log('• Panggilan tak terjawab dari '+nm(p))}
+    if(m.t==='ans'&&calling===c.peer){clearTimeout(callTimer);calling=null;log('• '+nm(p)+(m.ok?' menerima panggilan, tahan tombol untuk bicara':' menolak / sibuk'))}
     if(m.t==='cam'){p.cam=m.on;if(p.video)p.video.hidden=!m.on}
-    if(m.t==='chat')log(p.name+': '+String(m.text).slice(0,300));
+    if(m.t==='chat')log(nm(p)+': '+String(m.text).slice(0,300));
     render()});
   c.on('close',()=>drop(c.peer));
 }
@@ -165,20 +167,37 @@ const keep=silent();
 function wake(){if(!me)return;ctx.resume();keep.play().catch(()=>{});Object.values(peers).forEach(p=>p.audio&&p.audio.play().catch(()=>{}));if(me.disconnected&&!me.destroyed)me.reconnect()}
 document.addEventListener('visibilitychange',wake);
 
-let camera=null,out,black,blackTimer;
+let camera=null,out,black,blackTimer,facing='user',flipping=false;
+const ambil=(f,pas)=>navigator.mediaDevices.getUserMedia({video:{facingMode:pas?{exact:f}:f,width:320,height:426,frameRate:15}});
+function pasang(){
+  setVideo(camera.getVideoTracks()[0]);$('self').srcObject=camera;
+  $('self').style.transform=facing==='user'?'scaleX(-1)':'';
+  $('flip').textContent=facing==='user'?'🔄 Pakai kamera belakang':'🔄 Pakai kamera depan';
+}
 function setVideo(track){
   const old=out.getVideoTracks()[0];if(old)out.removeTrack(old);out.addTrack(track);
   Object.values(peers).forEach(p=>{const s=p.calls&&p.calls.peerConnection&&p.calls.peerConnection.getSenders().find(x=>x.track&&x.track.kind==='video');s&&s.replaceTrack(track)});
 }
 function camOff(){
   if(!camera)return;camera.getTracks().forEach(t=>t.stop());camera=null;setVideo(black);
-  $('self').hidden=true;$('cam').textContent='Nyalakan kamera';send({t:'cam',on:false});
+  $('self').hidden=true;$('flip').hidden=true;$('cam').textContent='Nyalakan kamera';send({t:'cam',on:false});
 }
+$('flip').onclick=async()=>{
+  if(!camera||flipping)return;flipping=true;
+  const lama=facing,baru=facing==='user'?'environment':'user';
+  camera.getTracks().forEach(t=>t.stop()); // banyak HP hanya bisa membuka satu kamera
+  try{camera=await ambil(baru,true);facing=baru;pasang()}
+  catch(e){
+    alert('Gagal ganti kamera: '+e.message);
+    try{camera=await ambil(lama);pasang()}catch{camOff()}
+  }
+  flipping=false;
+};
 $('cam').onclick=async()=>{
   if(!me)return alert('Sambungkan dulu');
   if(camera)return camOff();
-  try{camera=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:320,height:426,frameRate:15}})}catch(e){return alert('Kamera tidak bisa diakses: '+e.message)}
-  setVideo(camera.getVideoTracks()[0]);$('self').srcObject=camera;$('self').hidden=false;$('cam').textContent='Matikan kamera';send({t:'cam',on:true});
+  try{camera=await ambil(facing)}catch(e){return alert('Kamera tidak bisa diakses: '+e.message)}
+  pasang();$('self').hidden=false;$('flip').hidden=false;$('cam').textContent='Matikan kamera';send({t:'cam',on:true});
 };
 
 let caller=null,calling=null,callTimer,ringTimer;
@@ -189,8 +208,8 @@ function openMic(){locked=true;$('lock').className='sel';tx(true)}
 function answer(ok){const p=peers[caller];if(p&&p.data.open)p.data.send({t:'ans',ok});stopRing()}
 function callName(id){
   const p=peers[id];if(!p||calling)return;
-  calling=id;p.data.send({t:'ring'});log('• Memanggil '+p.name+'…');
-  callTimer=setTimeout(()=>{calling=null;p.data&&p.data.open&&p.data.send({t:'stop'});log('• '+p.name+' tidak menjawab')},30000);
+  calling=id;p.data.send({t:'ring'});log('• Memanggil '+nm(p)+'…');
+  callTimer=setTimeout(()=>{calling=null;p.data&&p.data.open&&p.data.send({t:'stop'});log('• '+nm(p)+' tidak menjawab')},30000);
 }
 $('yes').onclick=()=>answer(true);$('no').onclick=()=>answer(false);
 
@@ -267,15 +286,25 @@ async function api(path,body){
   if(!res.ok)throw new Error(await res.text());return res.json();
 }
 function apply(d){
+  names=d.names||{};
+  if(names[uid])$('name').value=names[uid];
   blocked=new Set(Object.keys(d.list||{}));if(d.ids)blocked=new Set(d.ids);
   bad.clear();
   Object.entries(peers).forEach(([id,p])=>{if(blocked.has(p.uid)){bad.add(id);drop(id)}});
   if(blocked.has(uid)){if(me)leave();$('status').textContent='⛔ Anda diblokir admin'}
-  if(admin&&d.list)draw(d.list);
+  render();
+  // jangan gambar ulang saat admin sedang mengetik nama
+  if(admin&&d.list&&!(document.activeElement&&document.activeElement.matches('#admlist input')))draw(d.list);
 }
 function row(text,fn){const b=document.createElement('button');b.textContent=text;b.style.cssText='display:block;width:100%;margin-top:6px';b.onclick=fn;return b}
+function edit(p){
+  const box=document.createElement('div'),i=document.createElement('input');
+  box.style.cssText='margin-top:12px';i.maxLength=12;i.value=nm(p);i.setAttribute('aria-label','Nama untuk '+p.name);
+  box.append(i,row('💾 Simpan nama',async()=>{i.blur();await act('/ganti',p.uid,i.value);log('• Nama: '+nm(p))}));
+  return box;
+}
 function draw(list){
-  const on=Object.values(peers).filter(p=>p.uid).map(p=>row('⛔ Blokir '+p.name,()=>act('/blokir',p.uid,p.name)));
+  const on=Object.values(peers).filter(p=>p.uid).map(p=>[edit(p),row('⛔ Blokir '+nm(p),()=>act('/blokir',p.uid,nm(p)))]).flat();
   const off=Object.entries(list).map(([id,n])=>row('✅ Pulihkan '+n,()=>act('/pulih',id,n)));
   $('admlist').replaceChildren(...on,...off);
 }
