@@ -76,13 +76,17 @@ let uid='';try{uid=localStorage.getItem('r_uid')||''}catch(e){}
 if(!uid){uid=Math.random().toString(36).slice(2,12);try{localStorage.setItem('r_uid',uid)}catch(e){}}
 
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').append(d);$('log').scrollTop=1e9}
-let names={};
+let names={},admin='';
 const nm=p=>names[p.uid]||p.name;
 function render(){
   const list=Object.values(peers).filter(p=>p.data&&p.data.open);
   $('count').textContent=me?list.length+1:0;
   const items=me?[[null,$('name').value+' (Anda)'],...Object.entries(peers).filter(([,p])=>p.data&&p.data.open).map(([id,p])=>[id,'📞 '+nm(p)+(p.tx?' 🔴 sedang bicara':'')])]:[];
-  $('ops').replaceChildren(...items.map(([id,t])=>{const d=document.createElement(id?'button':'div');d.textContent=t;if(id){d.style.cssText='display:block;width:100%;text-align:left;margin-top:6px';d.onclick=()=>callName(id)}return d}));
+  $('ops').replaceChildren(...items.map(([id,t])=>{const d=document.createElement(id?'button':'div');d.textContent=t;if(id){d.style.cssText='display:block;width:100%;text-align:left;margin-top:6px';d.onclick=()=>callName(id)}return d}).flatMap((d,n)=>{
+    const id=items[n][0];if(!admin||!id||!peers[id].uid)return [d];
+    const e=document.createElement('button');e.textContent='✏️ Ganti nama '+nm(peers[id]);
+    e.style.cssText='display:block;width:100%;margin-top:6px';e.onclick=()=>ubah(peers[id].uid);return [d,e];
+  }));
 }
 function send(o){Object.values(peers).forEach(p=>p.data&&p.data.open&&p.data.send(o))}
 
@@ -280,7 +284,6 @@ setInterval(()=>{
 },100);
 $('name').value='HT-'+uid.slice(0,4).toUpperCase();
 const API='https://radio-ht.alifavif.workers.dev';
-let admin='';
 async function api(path,body){
   const res=await fetch(API+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   if(!res.ok)throw new Error(await res.text());return res.json();
@@ -299,9 +302,14 @@ function apply(d){
 function row(text,fn){const b=document.createElement('button');b.textContent=text;b.style.cssText='display:block;width:100%;margin-top:6px';b.onclick=fn;return b}
 function edit(p){
   const box=document.createElement('div'),i=document.createElement('input');
-  box.style.cssText='margin-top:12px';i.maxLength=12;i.value=nm(p);i.setAttribute('aria-label','Nama untuk '+p.name);
+  box.style.cssText='margin-top:12px';i.maxLength=12;i.dataset.uid=p.uid;i.value=nm(p);i.setAttribute('aria-label','Nama untuk '+p.name);
   box.append(i,row('💾 Simpan nama',async()=>{i.blur();await act('/ganti',p.uid,i.value);log('• Nama: '+nm(p))}));
   return box;
+}
+async function ubah(id){
+  const cari=()=>[...document.querySelectorAll('#admlist input')].find(i=>i.dataset.uid===id);
+  if(!cari())await cek();
+  const i=cari();if(i){i.scrollIntoView({block:'center'});i.focus();i.select()}
 }
 function draw(list){
   const on=Object.values(peers).filter(p=>p.uid).map(p=>[edit(p),row('⛔ Blokir '+nm(p),()=>act('/blokir',p.uid,nm(p)))]).flat();
