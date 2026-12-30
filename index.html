@@ -51,6 +51,21 @@ label[hidden],#adm[hidden]{display:none!important}
 #scope,#mon{display:none}
 #needle{transform-origin:110px 115px;transition:transform .8s cubic-bezier(.3,1.5,.5,1)}
 #dial line{stroke:#f6ead8}#dial text{fill:#a8977e}#dial text.sel{fill:#ffb020;font-weight:700;font-size:12px}
+body{padding:6px}
+main{gap:6px}
+main>section:first-child{padding:8px;gap:6px}
+h1{font-size:17px;text-align:center}
+.lcd{padding:6px 10px}
+#sm{max-width:min(270px,100%);display:block;margin:auto}
+.bar{margin:3px 0}.led i{height:11px}
+.info{display:flex;justify-content:space-between;align-items:center}
+.info>div:first-child{font-weight:700}
+#ch{font-size:30px}
+.lcd #freq{font-size:26px}
+#talk{font-size:13px}
+#nav{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:6px}
+#ptt{width:min(160px,24vh);height:min(160px,24vh);min-width:120px;min-height:120px;padding:8px;border-width:6px}
+details>*:not(summary){margin-top:8px}
 </style>
 </head>
 <body>
@@ -62,20 +77,21 @@ label[hidden],#adm[hidden]{display:none!important}
   <div class="lcd"><svg id="sm" viewBox="-10 0 240 125" role="img" aria-label="Penunjuk frekuensi">
 <path d="M31 101A80 80 0 0 1 189 101" fill="none" stroke="#ffb020" stroke-width="2"/><g id="dial" text-anchor="middle" font-size="10"></g>
 <line id="needle" x1="110" y1="115" x2="110" y2="40" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/><circle cx="110" cy="115" r="7" fill="#ffb020"/></svg>
-<div class="bar"><span id="ltx">TX</span><div class="led" id="btx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="bar"><span id="lrx">RX</span><div class="led" id="brx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div>SALURAN</div><div id="ch">1</div><div id="talk"></div><div id="freq">14.270 MHz</div><div id="status">Belum tersambung</div><canvas id="scope" width="300" height="60"></canvas><div id="mon">MIC 000 · MASUK 000</div></div>
+<div class="bar"><span id="ltx">TX</span><div class="led" id="btx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="bar"><span id="lrx">RX</span><div class="led" id="brx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="info"><div>CH <span id="ch">1</span></div><div id="freq">14.270 MHz</div></div><div id="talk"></div><div id="status">Belum tersambung</div><canvas id="scope" width="300" height="60"></canvas><div id="mon">MIC 000 · MASUK 000</div></div>
   <label hidden>CALLSIGN ANDA<input id="name" placeholder="Isi nama Anda" maxlength="12"></label>
-  <label>FREKUENSI<select id="room"><option value="20m">14.270 MHz — Global</option><option value="40m">7.055 MHz — Nusantara</option><option value="2m">145.000 MHz — Lokal</option><option value="cb">27.305 MHz — Santai</option></select></label>
-  <div class="row"><button id="prev">➖ Saluran</button><button id="next">Saluran ➕</button></div>
-  <label>MIKROFON<select id="mic"><option value="">Mikrofon bawaan</option></select></label>
+  <div id="nav"><button id="prev" aria-label="Saluran sebelumnya">➖</button><select id="room" aria-label="Frekuensi"><option value="20m">14.270 MHz — Global</option><option value="40m">7.055 MHz — Nusantara</option><option value="2m">145.000 MHz — Lokal</option><option value="cb">27.305 MHz — Santai</option></select><button id="next" aria-label="Saluran berikutnya">➕</button></div>
+  <button id="ptt">TAHAN UNTUK BICARA</button>
   <button id="power">Sambungkan</button>
   <meter id="meter" min="0" max="100" value="0"></meter>
 </section>
 <section>
+  <details><summary>⚙️ Pengaturan suara</summary>
+  <label>MIKROFON<select id="mic"><option value="">Mikrofon bawaan</option></select></label>
   <label>Gain mic <input type="range" id="gain" min="0.3" max="1.6" step="0.1" value="1"></label>
   <label>Volume speaker <input type="range" id="vol" min="0" max="1" step="0.05" value="1"></label>
   <select id="filter"><option value="voice">Filter suara jernih</option><option value="raw">Suara asli</option></select>
-  <button id="ptt">TAHAN UNTUK BICARA</button>
   <div class="row"><button id="lock">Kunci TX</button><button id="moni">Tes mic</button><button id="beep">Tes speaker</button></div>
+  </details>
 </section>
 <section><button id="cam">Nyalakan kamera</button><button id="flip" hidden>🔄 Pakai kamera belakang</button><div id="videos"><video id="self" autoplay muted playsinline hidden></video></div></section>
 <section id="adm" hidden><b>Admin</b><input id="pin" type="password" inputmode="numeric" placeholder="Kode admin"><button id="masuk">Masuk</button><div id="admlist"></div></section>
