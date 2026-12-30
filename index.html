@@ -37,6 +37,20 @@ video[hidden]{display:none}
 #mon{font:700 15px monospace;text-align:center}
 #scope{width:100%;height:60px;background:#201400;border-radius:6px}
 label[hidden],#adm[hidden]{display:none!important}
+.lcd{background:#201810;color:#f6ead8;border:2px solid var(--acc)}
+.lcd #freq{color:var(--acc)}
+#sm{width:100%;max-width:280px}
+.bar{display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:700}
+.bar>span{width:26px;color:#8a765c}
+#ltx.on{color:#ef4444}#lrx.on{color:#4ade80}
+.led{flex:1;display:grid;grid-template-columns:repeat(16,1fr);gap:3px}
+.led i{height:14px;border-radius:2px;background:#4a3a28}
+.led i.on{background:#4ade80}.led i.on:nth-child(n+10){background:#ffb020}.led i.on:nth-child(n+14){background:#ef4444}
+#ch{font-size:56px;font-weight:700;color:var(--tx);line-height:1}
+#talk{min-height:1.4em;font-weight:700;color:#4ade80}
+#scope,#mon{display:none}
+#needle{transform-origin:110px 115px;transition:transform .8s cubic-bezier(.3,1.5,.5,1)}
+#dial line{stroke:#f6ead8}#dial text{fill:#a8977e}#dial text.sel{fill:#ffb020;font-weight:700;font-size:12px}
 </style>
 </head>
 <body>
@@ -45,9 +59,13 @@ label[hidden],#adm[hidden]{display:none!important}
 <main>
 <section>
   <h1>RADIO CHENEL WONGBAGUS</h1>
-  <div class="lcd"><div id="freq">14.270 MHz</div><div id="status">Belum tersambung</div><canvas id="scope" width="300" height="60"></canvas><div id="mon">MIC 000 · MASUK 000</div></div>
+  <div class="lcd"><svg id="sm" viewBox="-10 0 240 125" role="img" aria-label="Penunjuk frekuensi">
+<path d="M31 101A80 80 0 0 1 189 101" fill="none" stroke="#ffb020" stroke-width="2"/><g id="dial" text-anchor="middle" font-size="10"></g>
+<line id="needle" x1="110" y1="115" x2="110" y2="40" stroke="#ef4444" stroke-width="2.5" stroke-linecap="round"/><circle cx="110" cy="115" r="7" fill="#ffb020"/></svg>
+<div class="bar"><span id="ltx">TX</span><div class="led" id="btx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="bar"><span id="lrx">RX</span><div class="led" id="brx"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div>SALURAN</div><div id="ch">1</div><div id="talk"></div><div id="freq">14.270 MHz</div><div id="status">Belum tersambung</div><canvas id="scope" width="300" height="60"></canvas><div id="mon">MIC 000 · MASUK 000</div></div>
   <label hidden>CALLSIGN ANDA<input id="name" placeholder="Isi nama Anda" maxlength="12"></label>
   <label>FREKUENSI<select id="room"><option value="20m">14.270 MHz — Global</option><option value="40m">7.055 MHz — Nusantara</option><option value="2m">145.000 MHz — Lokal</option><option value="cb">27.305 MHz — Santai</option></select></label>
+  <div class="row"><button id="prev">➖ Saluran</button><button id="next">Saluran ➕</button></div>
   <label>MIKROFON<select id="mic"><option value="">Mikrofon bawaan</option></select></label>
   <button id="power">Sambungkan</button>
   <meter id="meter" min="0" max="100" value="0"></meter>
@@ -275,9 +293,35 @@ document.addEventListener('pointerdown',()=>{ctx&&ctx.resume();Object.values(pee
 setInterval(()=>{if(!busy&&$('name').value.trim()&&(!me||me.destroyed))restart();else if(me&&me.disconnected&&!me.destroyed)me.reconnect()},10000);
 function level(an){if(!an)return 0;const b=new Uint8Array(an.fftSize);an.getByteTimeDomainData(b);let m=0;for(const v of b)m=Math.max(m,Math.abs(v-128));return Math.min(999,Math.round(m*999/128))}
 const bars=[];
+// skala: frekuensi urut dari kecil (kiri) ke besar (kanan)
+const skala=[...$('room').options].map(o=>({v:o.value,f:parseFloat(o.text)})).sort((a,b)=>a.f-b.f);
+const sudut=i=>-60+i*120/(skala.length-1);
+function titik(a,r){const q=a*Math.PI/180;return[110+r*Math.sin(q),115-r*Math.cos(q)]}
+function isiDial(){
+  let h='';
+  for(let a=-80;a<=80;a+=5){const p=titik(a,80),q=titik(a,a%20?75:70);h+=`<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`}
+  skala.forEach((c,i)=>{const p=titik(sudut(i),101);h+=`<text data-v="${c.v}" x="${p[0]}" y="${p[1]}">${c.f.toFixed(3)}</text>`});
+  $('dial').innerHTML=h;
+}
+isiDial();
+const isi={tx:0,rx:0};
+function lampu(k,v){ // naik cepat, turun pelan
+  isi[k]=Math.max(Math.min(1,v/600),isi[k]-.08);
+  [...$('b'+k).children].forEach((x,i)=>x.classList.toggle('on',i<Math.round(isi[k]*16)));
+}
+function geser(n){const r=$('room');if(busy)return;r.selectedIndex=(r.selectedIndex+n+r.length)%r.length;r.dispatchEvent(new Event('change'))}
+$('prev').onclick=()=>geser(-1);$('next').onclick=()=>geser(1);
 setInterval(()=>{
   const mic=me?level(analyser):0,masuk=Math.max(0,...Object.values(peers).map(p=>level(p.an)));
   const num=n=>String(n).padStart(3,'0');$('mon').textContent='MIC '+num(mic)+' · MASUK '+num(masuk);
+  const tx=$('ptt').classList.contains('on');
+  $('needle').style.transform='rotate('+sudut(skala.findIndex(c=>c.v===$('room').value))+'deg)';
+  document.querySelectorAll('#dial text').forEach(t=>t.classList.toggle('sel',t.dataset.v===$('room').value));
+  lampu('tx',tx?mic:0);lampu('rx',masuk);
+  const bicara=Object.values(peers).find(p=>level(p.an)>40);
+  $('talk').textContent=tx?'🔴 Anda sedang bicara':bicara?'🟢 '+nm(bicara)+' bicara':'';
+  $('ltx').classList.toggle('on',tx);$('lrx').classList.toggle('on',!!bicara);
+  $('ch').textContent=$('room').selectedIndex+1;
   bars.push(Math.max(mic,masuk));if(bars.length>60)bars.shift();
   const g=$('scope').getContext('2d');g.clearRect(0,0,300,60);g.fillStyle='#ffb020';
   bars.forEach((v,i)=>g.fillRect(i*5,60-2-v/999*56,3,2+v/999*56));
